@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>西洋雙陸棋 AI 對弈｜Backgammon</title>
+<meta name="description" content="與 Expectiminimax AI 對弈西洋雙陸棋（Backgammon）：完整打子／入場／出子規則、加倍方塊（doubling cube）、點數（pip count）即時顯示。">
+<style>
+:root{--bg:#1d140d;--panel:#2c1e13;--panel2:#3a2817;--ink:#f7ecdd;--muted:#cbb493;--accent:#ffb454;--you:#f5f0e6;--ai:#26221f;--ptA:#8a5a33;--ptB:#d9b380;--bad:#ff8fa3;--good:#8fe3a8}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header,main,footer{max-width:960px;margin:0 auto;padding:14px 16px}
+h1{font-size:1.55rem;margin:.2em 0}
+.sub{color:var(--muted);margin:.2em 0 10px}
+.panel{background:var(--panel);border:1px solid #553a20;border-radius:14px;padding:14px;margin:12px 0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:inherit;border-radius:10px;border:1px solid #6b4a26;background:var(--panel2);color:var(--ink);padding:8px 14px;cursor:pointer;min-height:44px}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:#7a4a16;border-color:var(--accent)}
+label{display:inline-flex;gap:6px;align-items:center;min-height:44px}
+#status{font-size:1.08rem;min-height:1.6em;color:var(--accent)}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.stats .box{background:var(--panel2);border-radius:10px;padding:6px 12px}
+.dice{font-size:2.2rem;letter-spacing:.15em;line-height:1}
+.dice .used{opacity:.3}
+.board{display:grid;grid-template-columns:repeat(6,1fr) .55fr repeat(6,1fr);gap:2px;background:#4a3018;border:3px solid #6b4a26;border-radius:10px;padding:6px}
+.point{position:relative;min-height:118px;border:none;border-radius:6px;padding:2px 0 18px;display:flex;flex-direction:column;align-items:center;gap:1px;background:transparent}
+.point::before{content:"";position:absolute;inset:0 12%;clip-path:polygon(0 0,100% 0,50% 100%);opacity:.85}
+.point.up::before{clip-path:polygon(50% 0,0 100%,100% 100%)}
+.point.a::before{background:var(--ptA)}
+.point.b::before{background:var(--ptB)}
+.point.up{justify-content:flex-end;padding:18px 0 2px}
+.point .num{position:absolute;left:0;right:0;font-size:.68rem;color:#ffe9c9;text-shadow:0 1px 2px #000;z-index:2}
+.point:not(.up) .num{bottom:1px}
+.point.up .num{top:1px}
+.point.sel{outline:3px solid var(--accent);outline-offset:-3px}
+.point.dest{outline:3px dashed var(--good);outline-offset:-3px}
+.checker{width:min(30px,86%);aspect-ratio:1;border-radius:50%;z-index:1;display:flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:700;box-shadow:0 1px 3px #000a;flex:none}
+.checker.you{background:radial-gradient(circle at 35% 30%,#fff,#d8cdb4);color:#4a3a20;border:1px solid #9a8a68}
+.checker.ai{background:radial-gradient(circle at 35% 30%,#5a534c,#17140f);color:#e8ddc9;border:1px solid #000}
+.bar-col{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:#33200f;border-radius:6px;padding:4px 0;font-size:.68rem;color:var(--muted)}
+.mid{display:flex;justify-content:space-between;align-items:center;padding:4px 2px;color:var(--muted);font-size:.85rem;flex-wrap:wrap;gap:6px}
+.trays{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.tray{flex:1;min-width:140px;background:var(--panel2);border-radius:10px;padding:8px 12px}
+ol.log{margin:.4em 0;padding-left:1.4em;max-height:10em;overflow:auto}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid #553a20}
+</style>
+</head>
+<body>
+<header>
+<h1>🎲 西洋雙陸棋 AI 對弈</h1>
+<p class="sub">Backgammon — 你執淺色棋子由 24 點往 1 點方向移動，AI 執深色反向移動。AI 以 Expectiminimax（期望極小極大）評估所有 21 種骰子組合後對手的最佳回應；支援打子、中央欄（bar）入場、出子（bear off）與加倍方塊，先得 5 分贏得整場比賽。</p>
+</header>
+<main>
+<section class="panel" aria-label="對局">
+<div class="controls">
+<label>難度
+<select id="difficulty">
+<option value="easy">簡單（即時評估＋失誤）</option>
+<option value="medium" selected>中等（Expectiminimax）</option>
+<option value="hard">困難（Expectiminimax 深入）</option>
+</select></label>
+<button id="newMatch" type="button">🔄 新比賽</button>
+<button id="roll" type="button" class="primary">🎲 擲骰子</button>
+<button id="double" type="button">✖2 提出加倍</button>
+<button id="bearOff" type="button" disabled>🏁 出子（bear off）</button>
+<button id="acceptDouble" type="button" hidden>接受加倍</button>
+<button id="dropDouble" type="button" hidden>放棄本局</button>
+<button id="nextGame" type="button" hidden>▶ 下一局</button>
+</div>
+<div class="stats">
+<span class="box">比賽分數 你 <strong id="scoreYou">0</strong> : <strong id="scoreAi">0</strong> AI（先得 5 分）</span>
+<span class="box">加倍方塊 <strong id="cube">1（中央）</strong></span>
+<span class="box">點數 Pip 你 <strong id="pipYou">167</strong> / AI <strong id="pipAi">167</strong></span>
+<span class="box">骰子 <span class="dice" id="dice"></span></span>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="board" id="boardTop" aria-label="棋盤上半部"></div>
+<div class="mid"><span>◀ AI 本陣（19–24）與你的出發區</span><span>中央欄 BAR</span><span>你的本陣（1–6）與 AI 出發區 ▶</span></div>
+<div class="board" id="boardBottom" aria-label="棋盤下半部"></div>
+<div class="trays">
+<div class="tray">⚪ 你已出子：<strong id="offYou">0</strong> / 15　·　中央欄：<strong id="barYou">0</strong></div>
+<div class="tray">⚫ AI 已出子：<strong id="offAi">0</strong> / 15　·　中央欄：<strong id="barAi">0</strong></div>
+</div>
+<p class="sub">操作：擲骰後點選你的棋子所在位置（或中央欄），再點綠色虛線標示的目的地。規則強制盡量用完兩顆骰子；若只能用一顆，必須用較大者。</p>
+</section>
+<section class="panel" aria-label="紀錄">
+<h2 style="margin:.2em 0">對局紀錄</h2>
+<ol class="log" id="log"></ol>
+<details>
+<summary>規則與 AI 說明</summary>
+<p>每回合擲兩顆骰子，依點數各移動一枚棋子（雙骰移動四次）。落在對手單枚棋子（blot）上可將其打入中央欄，對方須先由中央欄重新入場才能移動其他棋子；有對手兩枚以上棋子的位置被封鎖。全部棋子進入本陣（你：1–6 點）後即可出子，先出完 15 枚者勝；對手一枚未出為 Gammon（雙倍分），且仍有棋子在中央欄或勝方本陣為 Backgammon（三倍分）。</p>
+<p>加倍方塊：擲骰前可提出加倍，對手接受則賭注翻倍並取得方塊所有權，放棄則立即輸掉目前賭注分數。</p>
+<p>AI 評估函數綜合點數差、出子數、中央欄、封鎖點（prime）、活棋（blot）暴露風險與本陣強度；中等／困難難度再以 Expectiminimax 對 21 種骰子結果（雙骰權重 1/36、非雙骰 2/36）取期望值，假設對手每種骰子都下最佳回應（候選著法先以即時評估篩選以控制運算量）。</p>
+</details>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育與娛樂用途，不涉及任何真實金錢賭博；AI 勝率估計僅供參考。所有運算皆在本機瀏覽器完成，不蒐集任何個人資料。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+var YOU=1,AI=-1;
+var rng=Math.random;
+var DICE_FACES=['','⚀','⚁','⚂','⚃','⚄','⚅'];
+var DIFF={easy:{candidates:0,blunder:0.3},medium:{candidates:8,blunder:0},hard:{candidates:16,blunder:0}};
+
+// State: points[0..23] = points 1..24, signed counts (+YOU / -AI).
+function initialState(){
+  var p=new Array(24).fill(0);
+  p[23]=2;p[12]=5;p[7]=3;p[5]=5;      // YOU: 24,13,8,6
+  p[0]=-2;p[11]=-5;p[16]=-3;p[18]=-5; // AI: 1,12,17,19
+  return {points:p,bar:{'1':0,'-1':0},off:{'1':0,'-1':0}};
+}
+function cloneState(s){
+  return {points:s.points.slice(),bar:{'1':s.bar[1],'-1':s.bar[-1]},off:{'1':s.off[1],'-1':s.off[-1]}};
+}
+function stateKey(s){return s.points.join(',')+'|'+s.bar[1]+','+s.bar[-1]+'|'+s.off[1]+','+s.off[-1];}
+function countAt(s,point,player){var v=s.points[point-1];return player===YOU?Math.max(v,0):Math.max(-v,0);}
+function allHome(s,player){
+  if(s.bar[player]>0)return false;
+  for(var pt=1;pt<=24;pt++){
+    if(countAt(s,pt,player)===0)continue;
+    if(player===YOU&&pt>6)return false;
+    if(player===AI&&pt<19)return false;
+  }
+  return true;
+}
+function pipCount(s,player){
+  var pip=s.bar[player]*25;
+  for(var pt=1;pt<=24;pt++){
+    var n=countAt(s,pt,player);
+    pip+=n*(player===YOU?pt:25-pt);
+  }
+  return pip;
+}
+// Single-die legal moves. Move: {from:'bar'|1..24, to:0|25|'off'->0 for YOU / 25 for AI, die, hit}
+function legalMovesForDie(s,player,die){
+  var moves=[];
+  function destOk(to){
+    if(to<1||to>24)return false;
+    return countAt(s,to,-player)<2;
+  }
+  function push(from,to){
+    moves.push({from:from,to:to,die:die,hit:to>=1&&to<=24&&countAt(s,to,-player)===1});
+  }
+  if(s.bar[player]>0){ // must enter first
+    var entry=player===YOU?25-die:die;
+    if(destOk(entry))push('bar',entry);
+    return moves;
+  }
+  var home=allHome(s,player);
+  for(var pt=1;pt<=24;pt++){
+    if(countAt(s,pt,player)===0)continue;
+    var to=player===YOU?pt-die:pt+die;
+    if(to>=1&&to<=24){if(destOk(to))push(pt,to);}
+    else if(home){
+      var exact=(player===YOU&&to===0)||(player===AI&&to===25);
+      if(exact)push(pt,to);
+      else{ // overshoot bear-off only if no checker on a higher home point
+        var higher=false;
+        if(player===YOU){for(var q=pt+1;q<=6;q++)if(countAt(s,q,player)>0)higher=true;}
+        else{for(var q2=19;q2<pt;q2++)if(countAt(s,q2,player)>0)higher=true;}
+        if(!higher)push(pt,player===YOU?0:25);
+      }
+    }
+  }
+  return moves;
+}
+function applyMove(s,player,move){
+  var ns=cloneState(s);
+  if(move.from==='bar')ns.bar[player]--;
+  else ns.points[move.from-1]-=player;
+  if(move.to===0||move.to===25)ns.off[player]++;
+  else{
+    if(countAt(ns,move.to,-player)===1){ns.points[move.to-1]=0;ns.bar[-player]++;}
+    ns.points[move.to-1]+=player;
+  }
+  return ns;
+}
+// All maximal legal move sequences for a roll, honouring: use as many dice
+// as possible; if only one die can be played it must be the larger one.
+function allSequences(s,player,dice){
+  var diceList=dice[0]===dice[1]?[dice[0],dice[0],dice[0],dice[0]]:dice.slice();
+  var results=[];
+  function rec(state,remaining,moves){
+    if(!remaining.length){results.push({state:state,moves:moves});return;}
+    var any=false;
+    var tried={};
+    for(var i=0;i<remaining.length;i++){
+      var die=remaining[i];
+      if(tried[die])continue;tried[die]=true;
+      var legal=legalMovesForDie(state,player,die);
+      for(var j=0;j<legal.length;j++){
+        any=true;
+        var rest=remaining.slice();rest.splice(i,1);
+        rec(applyMove(state,player,legal[j]),rest,moves.concat([legal[j]]));
+      }
+    }
+    if(!any)results.push({state:state,moves:moves});
+  }
+  rec(s,diceList,[]);
+  var maxUsed=Math.max.apply(null,results.map(function(r){return r.moves.length;}));
+  results=results.filter(function(r){return r.moves.length===maxUsed;});
+  if(maxUsed===1&&dice[0]!==dice[1]){
+    var hi=Math.max(dice[0],dice[1]);
+    var withHi=results.filter(function(r){return r.moves[0].die===hi;});
+    if(withHi.length)results=withHi;
+  }
+  // Dedupe identical resulting positions (keep first move list).
+  var seen={},out=[];
+  results.forEach(function(r){var k=stateKey(r.state);if(!seen[k]){seen[k]=1;out.push(r);}});
+  return out;
+}
+function winnerOf(s){if(s.off[YOU]>=15)return YOU;if(s.off[AI]>=15)return AI;return 0;}
+// Points multiplier for a finished game: 1 normal, 2 gammon, 3 backgammon.
+function gameMultiplier(s,winner){
+  var loser=-winner;
+  if(s.off[loser]>0)return 1;
+  if(s.bar[loser]>0)return 3;
+  for(var pt=1;pt<=24;pt++){
+    if(countAt(s,pt,loser)===0)continue;
+    if(winner===YOU&&pt<=6)return 3;
+    if(winner===AI&&pt>=19)return 3;
+  }
+  return 2;
+}
+// Heuristic evaluation from `player`'s perspective (higher = better).
+function evaluate(s,player){
+  var w=winnerOf(s);
+  if(w)return w===player?100000:-100000;
+  var opp=-player,score=0;
+  var pipMine=s.bar[player]*25,pipOpp=s.bar[opp]*25;
+  var primeMine=0,primeOpp=0,runMine=0,runOpp=0,anchorMine=0,anchorOpp=0;
+  function blotDanger(pt,owner){ // exposure of a blot owned by `owner` on pt
+    var enemy=-owner,danger=0;
+    if(s.bar[enemy]>0){var entryDist=owner===YOU?25-pt:pt;if(entryDist>=1&&entryDist<=6)danger+=8;}
+    for(var d=1;d<=6;d++){
+      var src=owner===YOU?pt+d:pt-d;
+      if(src>=1&&src<=24&&countAt(s,src,enemy)>0)danger+=7-d;
+    }
+    return 2+danger*0.55;
+  }
+  for(var pt=1;pt<=24;pt++){
+    var mine=countAt(s,pt,player),theirs=countAt(s,pt,opp);
+    pipMine+=mine*(player===YOU?pt:25-pt);
+    pipOpp+=theirs*(player===YOU?25-pt:pt);
+    if(mine>=2){runMine++;if(runMine>primeMine)primeMine=runMine;}else runMine=0;
+    if(theirs>=2){runOpp++;if(runOpp>primeOpp)primeOpp=runOpp;}else runOpp=0;
+    var myHome=player===YOU?pt<=6:pt>=19;
+    var oppHome=player===YOU?pt>=19:pt<=6;
+    if(mine>=2){score+=myHome?7:4;if(oppHome)anchorMine=1;}
+    if(theirs>=2){score-=oppHome?7:4;if(myHome)anchorOpp=1;}
+    if(mine===1)score-=blotDanger(pt,player);
+    if(theirs===1)score+=blotDanger(pt,opp);
+  }
+  score+=(pipOpp-pipMine)*1.0;
+  score+=(s.off[player]-s.off[opp])*14;
+  score+=(s.bar[opp]-s.bar[player])*22;
+  score+=(primeMine-primeOpp)*5;
+  score+=(anchorMine-anchorOpp)*8;
+  return score;
+}
+// Rough win probability from evaluation (for cube decisions).
+function winProbability(s,player){
+  var e=evaluate(s,player);
+  return 1/(1+Math.exp(-e/55));
+}
+var DICE_OUTCOMES=[];
+for(var i1=1;i1<=6;i1++)for(var i2=i1;i2<=6;i2++)
+  DICE_OUTCOMES.push({dice:[i1,i2],weight:i1===i2?1/36:2/36});
+
+// Expectiminimax: value of `state` after `player` moved, opponent to roll.
+// Chance node over 21 dice outcomes; opponent picks best sequence each time.
+function expectiValue(state,player){
+  if(winnerOf(state))return evaluate(state,player);
+  var opp=-player,total=0;
+  for(var k=0;k<DICE_OUTCOMES.length;k++){
+    var seqs=allSequences(state,opp,DICE_OUTCOMES[k].dice);
+    var bestForOpp=Infinity; // opponent minimises player's evaluation
+    for(var j=0;j<seqs.length;j++){
+      var v=evaluate(seqs[j].state,player);
+      if(v<bestForOpp)bestForOpp=v;
+    }
+    total+=DICE_OUTCOMES[k].weight*bestForOpp;
+  }
+  return total;
+}
+// Choose a full move sequence for `player` given dice.
+function aiChoose(s,player,dice,difficulty){
+  var cfg=DIFF[difficulty]||DIFF.medium;
+  var seqs=allSequences(s,player,dice);
+  if(!seqs.length)return null;
+  seqs.forEach(function(r){r.immediate=evaluate(r.state,player);});
+  seqs.sort(function(a,b){return b.immediate-a.immediate;});
+  if(cfg.blunder>0&&rng()<cfg.blunder){
+    var pick=seqs[Math.floor(rng()*seqs.length)];
+    return {moves:pick.moves,state:pick.state,value:pick.immediate,blunder:true};
+  }
+  if(!cfg.candidates||winnerOf(seqs[0].state)){
+    return {moves:seqs[0].moves,state:seqs[0].state,value:seqs[0].immediate};
+  }
+  var candidates=seqs.slice(0,cfg.candidates),best=null,bestVal=-Infinity;
+  candidates.forEach(function(r){
+    var v=expectiValue(r.state,player);
+    if(v>bestVal){bestVal=v;best=r;}
+  });
+  return {moves:best.moves,state:best.state,value:bestVal};
+}
+function moveNotation(m){
+  var from=m.from==='bar'?'bar':m.from;
+  var to=(m.to===0||m.to===25)?'off':m.to;
+  return from+'/'+to+(m.hit?'*':'');
+}
+
+// ---- Match / game flow ----
+var game;
+function newMatch(){
+  game={score:{'1':0,'-1':0},difficulty:(document.getElementById('difficulty')||{}).value||'medium',log:[]};
+  newGame();
+}
+function newGame(){
+  game.state=initialState();
+  game.turn=YOU;game.phase='awaitRoll'; // awaitRoll|moving|aiTurn|cubeOffer|gameOver|matchOver
+  game.dice=[];game.remaining=[];game.selected=null;
+  game.cube={value:1,owner:0};
+  game.cubeOfferedBy=0;game.winner=0;game.pointsWon=0;
+  game.message='你的回合：可先提出加倍，或直接擲骰子。';
+  log('— 新的一局，賭注 1 分 —');
+  render();
+}
+function log(t){game.log.push(t);}
+var queuedDice=[];
+function rollDice(){
+  if(queuedDice.length)return queuedDice.shift();
+  return [1+Math.floor(rng()*6),1+Math.floor(rng()*6)];
+}
+function diceRemainingList(dice){return dice[0]===dice[1]?[dice[0],dice[0],dice[0],dice[0]]:dice.slice();}
+
+function endGame(winner,multiplier,reason){
+  game.winner=winner;game.phase='gameOver';
+  game.pointsWon=game.cube.value*multiplier;
+  game.score[winner]+=game.pointsWon;
+  var name=winner===YOU?'你':'AI';
+  var kind=multiplier===3?'Backgammon（三倍）':multiplier===2?'Gammon（雙倍）':'';
+  game.message=name+' 贏得本局'+(kind?'，'+kind:'')+'，得 '+game.pointsWon+' 分。'+(reason||'');
+  log(game.message);
+  if(game.score[winner]>=5){
+    game.phase='matchOver';
+    game.message+=' 🏆 '+(winner===YOU?'你':'AI')+' 以 '+game.score[YOU]+' : '+game.score[AI]+' 贏得整場比賽！';
+  }
+  render();
+}
+function checkWin(){
+  var w=winnerOf(game.state);
+  if(w){endGame(w,gameMultiplier(game.state,w));return true;}
+  return false;
+}
+// Human actions -------------------------------------------------------------
+function humanRoll(){
+  if(game.phase!=='awaitRoll')return false;
+  game.dice=rollDice();
+  game.remaining=diceRemainingList(game.dice);
+  var seqs=allSequences(game.state,YOU,game.dice);
+  log('你擲出 '+game.dice.join('-'));
+  if(!seqs.length||seqs[0].moves.length===0){
+    game.message='你擲出 '+game.dice.join('-')+'，無合法步，跳過回合。';
+    game.remaining=[];game.phase='aiTurn';render();
+    setTimeout(aiTurn,700);
+    return true;
+  }
+  game.phase='moving';game.selected=null;
+  game.message='你擲出 '+game.dice.join('-')+'，點選棋子移動。';
+  render();
+  return true;
+}
+// Legal single moves for human right now, filtered so the full roll can
+// still be used maximally (rules enforcement).
+function humanLegalMoves(){
+  if(game.phase!=='moving')return [];
+  var seqs=maximalSequences(game.state,YOU,game.remaining);
+  var firsts={},out=[];
+  seqs.forEach(function(r){
+    if(!r.moves.length)return;
+    var m=r.moves[0],k=m.from+'>'+m.to+':'+m.die;
+    if(!firsts[k]){firsts[k]=1;out.push(m);}
+  });
+  return out;
+}
+// Maximal sequences for an arbitrary remaining-dice list (1..4 dice).
+function maximalSequences(s,player,remaining){
+  var results=[];
+  (function rec(state,rem,moves){
+    if(!rem.length){results.push({state:state,moves:moves});return;}
+    var any=false,tried={};
+    for(var i=0;i<rem.length;i++){
+      if(tried[rem[i]])continue;tried[rem[i]]=true;
+      var legal=legalMovesForDie(state,player,rem[i]);
+      for(var j=0;j<legal.length;j++){
+        any=true;
+        var rest=rem.slice();rest.splice(i,1);
+        rec(applyMove(state,player,legal[j]),rest,moves.concat([legal[j]]));
+      }
+    }
+    if(!any)results.push({state:state,moves:moves});
+  })(s,remaining.slice(),[]);
+  var maxUsed=Math.max.apply(null,results.map(function(r){return r.moves.length;}));
+  results=results.filter(function(r){return r.moves.length===maxUsed;});
+  if(maxUsed===1&&remaining.length===2&&remaining[0]!==remaining[1]){
+    var hi=Math.max(remaining[0],remaining[1]);
+    var withHi=results.filter(function(r){return r.moves[0].die===hi;});
+    if(withHi.length)results=withHi;
+  }
+  return results;
+}
+function humanMove(move){
+  if(game.phase!=='moving')return false;
+  var legal=humanLegalMoves().filter(function(m){
+    return String(m.from)===String(move.from)&&m.to===move.to&&m.die===move.die;
+  });
+  if(!legal.length)return false;
+  game.state=applyMove(game.state,YOU,legal[0]);
+  log('你：'+moveNotation(legal[0]));
+  game.remaining.splice(game.remaining.indexOf(legal[0].die),1);
+  game.selected=null;
+  if(checkWin())return true;
+  var still=maximalSequences(game.state,YOU,game.remaining);
+  if(!game.remaining.length||!still.length||still[0].moves.length===0){
+    game.remaining=[];game.phase='aiTurn';
+    game.message='AI 回合中…';
+    render();
+    setTimeout(aiTurn,650);
+  }else{
+    game.message='還有骰子 '+game.remaining.join('、')+' 可用，繼續移動。';
+    render();
+  }
+  return true;
+}
+function canDouble(player){
+  return game.cube.value<64&&(game.cube.owner===0||game.cube.owner===player);
+}
+function humanOfferDouble(){
+  if(game.phase!=='awaitRoll'||!canDouble(YOU))return false;
+  var pAi=winProbability(game.state,AI);
+  log('你提出加倍至 '+(game.cube.value*2)+' 分');
+  if(pAi<0.22){ // AI drops: human wins current cube value
+    endGame(YOU,1,'AI 放棄接受加倍。');
+  }else{
+    game.cube.value*=2;game.cube.owner=AI;
+    game.message='AI 接受加倍！賭注升至 '+game.cube.value+' 分，方塊歸 AI。請擲骰子。';
+    log(game.message);
+    render();
+  }
+  return true;
+}
+function humanAcceptDouble(){
+  if(game.phase!=='cubeOffer')return false;
+  game.cube.value*=2;game.cube.owner=YOU;game.cubeOfferedBy=0;
+  game.phase='aiTurn';game.message='你接受加倍，賭注 '+game.cube.value+' 分，方塊歸你。AI 擲骰中…';
+  log(game.message);render();
+  setTimeout(aiTurn,650);
+  return true;
+}
+function humanDropDouble(){
+  if(game.phase!=='cubeOffer')return false;
+  game.cubeOfferedBy=0;
+  endGame(AI,1,'你放棄接受加倍。');
+  return true;
+}
+// AI turn -------------------------------------------------------------------
+function aiTurn(){
+  if(game.phase!=='aiTurn')return false;
+  // Cube decision before rolling.
+  if(canDouble(AI)&&game.cube.value<8){
+    var p=winProbability(game.state,AI);
+    if(p>0.68&&p<0.92){
+      game.cubeOfferedBy=AI;game.phase='cubeOffer';
+      game.message='AI 提出加倍至 '+(game.cube.value*2)+' 分（其估計勝率約 '+Math.round(p*100)+'%）。接受或放棄？';
+      log('AI 提出加倍至 '+(game.cube.value*2)+' 分');
+      render();
+      return true;
+    }
+    if(p>=0.92){ /* too good to double: play on for gammon */ }
+  }
+  return aiRollAndMove();
+}
+function aiRollAndMove(){
+  game.dice=rollDice();
+  log('AI 擲出 '+game.dice.join('-'));
+  var choice=aiChoose(game.state,AI,game.dice,game.difficulty);
+  if(!choice||!choice.moves.length){
+    game.message='AI 擲出 '+game.dice.join('-')+'，無合法步，跳過回合。';
+    log(game.message);
+  }else{
+    game.state=choice.state;
+    game.message='AI 擲出 '+game.dice.join('-')+'：'+choice.moves.map(moveNotation).join('，')+'。';
+    log(game.message);
+  }
+  game.remaining=[];
+  if(checkWin())return true;
+  game.phase='awaitRoll';
+  game.message+=' 你的回合：可提出加倍或擲骰子。';
+  render();
+  return true;
+}
+function setDifficulty(d){if(DIFF[d]){game.difficulty=d;var el=document.getElementById('difficulty');if(el)el.value=d;}}
+
+// ---- Rendering ----
+// Top row: points 13..18 | bar | 19..24 ; bottom: 12..7 | bar | 6..1
+var TOP=[13,14,15,16,17,18,'bar',19,20,21,22,23,24];
+var BOTTOM=[12,11,10,9,8,7,'bar',6,5,4,3,2,1];
+function checkerHtml(player,count){
+  var shown=Math.min(count,5),h='';
+  for(var i=0;i<shown;i++){
+    var label=(i===shown-1&&count>5)?count:'';
+    h+='<span class="checker '+(player===YOU?'you':'ai')+'">'+label+'</span>';
+  }
+  return h;
+}
+function pointHtml(pt,up,legal){
+  if(pt==='bar'){
+    return '<div class="bar-col" data-bar="1"><span>BAR</span>'+
+      checkerHtml(AI,game.state.bar[AI])+'<span>AI '+game.state.bar[AI]+'</span>'+
+      checkerHtml(YOU,game.state.bar[YOU])+'<span>你 '+game.state.bar[YOU]+'</span></div>';
+  }
+  var v=game.state.points[pt-1];
+  var player=v>0?YOU:AI,count=Math.abs(v);
+  legal=legal||[];
+  var isSource=legal.some(function(m){return m.from===pt;});
+  var isDest=game.selected!=null&&legal.some(function(m){return String(m.from)===String(game.selected)&&m.to===pt;});
+  var cls='point '+(up?'up ':'')+((pt%2===0)?'a':'b')+(String(game.selected)===String(pt)?' sel':'')+(isDest?' dest':'');
+  return '<button type="button" class="'+cls+'" data-point="'+pt+'" aria-label="'+pt+' 點'+(count?'，'+(player===YOU?'你的':'AI 的')+count+' 枚棋子':'，空')+(isSource?'，可移動':'')+'">'+
+    (count?checkerHtml(player,count):'')+'<span class="num">'+pt+'</span></button>';
+}
+function render(){
+  var top=document.getElementById('boardTop'),bottom=document.getElementById('boardBottom');
+  if(!top)return;
+  var legalNow=game.phase==='moving'?humanLegalMoves():[];
+  top.innerHTML=TOP.map(function(pt){return pointHtml(pt,false,legalNow);}).join('');
+  bottom.innerHTML=BOTTOM.map(function(pt){return pointHtml(pt,true,legalNow);}).join('');
+  document.querySelectorAll('[data-point]').forEach(function(el){
+    el.addEventListener('click',function(){onPointClick(+el.dataset.point);});
+  });
+  var barEls=document.querySelectorAll('[data-bar]');
+  barEls.forEach(function(el){el.addEventListener('click',function(){onPointClick('bar');});});
+  document.getElementById('scoreYou').textContent=game.score[YOU];
+  document.getElementById('scoreAi').textContent=game.score[AI];
+  document.getElementById('cube').textContent=game.cube.value+'（'+(game.cube.owner===0?'中央':game.cube.owner===YOU?'歸你':'歸 AI')+'）';
+  document.getElementById('pipYou').textContent=pipCount(game.state,YOU);
+  document.getElementById('pipAi').textContent=pipCount(game.state,AI);
+  document.getElementById('offYou').textContent=game.state.off[YOU];
+  document.getElementById('offAi').textContent=game.state.off[AI];
+  document.getElementById('barYou').textContent=game.state.bar[YOU];
+  document.getElementById('barAi').textContent=game.state.bar[AI];
+  var diceEl=document.getElementById('dice');
+  if(game.dice.length){
+    var rem=game.remaining.slice();
+    diceEl.innerHTML=game.dice.map(function(d){
+      var idx=rem.indexOf(d);var used=game.phase==='moving'&&idx<0;
+      if(idx>=0)rem.splice(idx,1);
+      return '<span class="'+(used?'used':'')+'">'+DICE_FACES[d]+'</span>';
+    }).join('');
+  }else diceEl.textContent='–';
+  document.getElementById('status').textContent=game.message;
+  document.getElementById('roll').disabled=game.phase!=='awaitRoll';
+  document.getElementById('bearOff').disabled=!(game.phase==='moving'&&game.selected!=null&&
+    legalNow.some(function(m){return String(m.from)===String(game.selected)&&m.to===0;}));
+  document.getElementById('double').disabled=!(game.phase==='awaitRoll'&&canDouble(YOU));
+  document.getElementById('acceptDouble').hidden=game.phase!=='cubeOffer';
+  document.getElementById('dropDouble').hidden=game.phase!=='cubeOffer';
+  document.getElementById('nextGame').hidden=game.phase!=='gameOver';
+  document.getElementById('log').innerHTML=game.log.slice(-40).map(function(t){return '<li>'+t+'</li>';}).join('');
+}
+function onPointClick(pt){
+  if(game.phase!=='moving')return;
+  var legal=humanLegalMoves();
+  if(game.selected!=null){
+    var dest=legal.filter(function(m){return String(m.from)===String(game.selected)&&(m.to===pt||((m.to===0)&&pt==='off'));});
+    if(dest.length){humanMove(dest[0]);return;}
+    // Clicking a home point with an overshoot bear-off available: treat as bear off
+    var bear=legal.filter(function(m){return String(m.from)===String(game.selected)&&(m.to===0);});
+    if(bear.length&&typeof pt==='number'&&pt<=6){humanMove(bear[0]);return;}
+  }
+  if(legal.some(function(m){return String(m.from)===String(pt);})){
+    game.selected=pt;
+    var dests=legal.filter(function(m){return String(m.from)===String(pt);})
+      .map(function(m){return m.to===0?'出子':m.to+' 點';}).join('、');
+    game.message='已選 '+(pt==='bar'?'中央欄':pt+' 點')+'，可移動至：'+dests+'。';
+    render();
+  }
+}
+document.getElementById('roll').addEventListener('click',humanRoll);
+document.getElementById('bearOff').addEventListener('click',function(){
+  if(game.phase!=='moving'||game.selected==null)return;
+  var m=humanLegalMoves().filter(function(x){return String(x.from)===String(game.selected)&&x.to===0;})[0];
+  if(m)humanMove(m);
+});
+document.getElementById('double').addEventListener('click',humanOfferDouble);
+document.getElementById('acceptDouble').addEventListener('click',humanAcceptDouble);
+document.getElementById('dropDouble').addEventListener('click',humanDropDouble);
+document.getElementById('newMatch').addEventListener('click',newMatch);
+document.getElementById('nextGame').addEventListener('click',function(){if(game.phase==='gameOver')newGame();});
+document.getElementById('difficulty').addEventListener('change',function(e){game.difficulty=e.target.value;});
+newMatch();
+
+window.__app={
+  YOU:YOU,AI:AI,DIFF:DIFF,DICE_OUTCOMES:DICE_OUTCOMES,
+  initialState:initialState,cloneState:cloneState,countAt:countAt,allHome:allHome,
+  pipCount:pipCount,legalMovesForDie:legalMovesForDie,applyMove:applyMove,
+  allSequences:allSequences,maximalSequences:maximalSequences,
+  winnerOf:winnerOf,gameMultiplier:gameMultiplier,evaluate:evaluate,
+  winProbability:winProbability,expectiValue:expectiValue,aiChoose:aiChoose,
+  moveNotation:moveNotation,newMatch:newMatch,newGame:newGame,
+  humanRoll:humanRoll,humanMove:humanMove,humanLegalMoves:humanLegalMoves,
+  humanOfferDouble:humanOfferDouble,humanAcceptDouble:humanAcceptDouble,
+  humanDropDouble:humanDropDouble,aiTurn:aiTurn,aiRollAndMove:aiRollAndMove,
+  canDouble:canDouble,setDifficulty:setDifficulty,
+  queueDice:function(list){queuedDice=list.slice();},
+  getGame:function(){return game;},
+  setRandom:function(fn){rng=fn||Math.random;}
+};
+})();
+</script>
+</body>
+</html>
